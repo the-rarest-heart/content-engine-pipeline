@@ -9,12 +9,14 @@ The inner loop never encodes video. Every edge defect this pipeline has ever had
 is audible, and transcribing ~16s of join audio finds them in a fraction of the
 time a 2 minute H.264 encode takes.
 """
-import os, subprocess, sys, time
+import os, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.expanduser("~/.cache/hyperframes/whisper/models/ggml-small.en.bin")
 
 def run(*cmd, **kw):
+    # Windows only finds npx.cmd when asked by full path
+    cmd = (shutil.which(cmd[0]) or cmd[0], *cmd[1:])
     r = subprocess.run(list(cmd), **kw)
     if r.returncode != 0:
         sys.exit(f"failed: {' '.join(cmd[:3])}...")
@@ -124,9 +126,21 @@ def new():
     if os.path.exists(edit_py):
         restored = True
     else:
-        body = open(os.path.join(HERE, "edit-template.py")).read().replace(
+        body = open(os.path.join(HERE, "edit-template.py"), encoding="utf-8").read().replace(
             'SRC        = "<source>.mp4"', f'SRC        = "{os.path.basename(src)}"')
-        open(edit_py, "w").write(body)
+        # Fill the measured numbers instead of leaving the template's 60 fps:
+        # a phone clip at 29.75 fps had to be fixed by hand.
+        pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                             "-show_entries", "stream=r_frame_rate:format=duration",
+                             "-of", "default=nw=1", src], capture_output=True, text=True).stdout
+        vals = dict(l.split("=", 1) for l in pr.splitlines() if "=" in l)
+        if "/" in vals.get("r_frame_rate", ""):
+            n, d = vals["r_frame_rate"].split("/")
+            body = body.replace("FPS        = 60.0                # ffprobe r_frame_rate, exactly",
+                                f"FPS        = {n}.0 / {d}.0       # ffprobe r_frame_rate, exactly")
+        if vals.get("duration"):
+            body = body.replace("SRC_DURATION = 0.0 ", f"SRC_DURATION = {float(vals['duration']):.3f} ")
+        open(edit_py, "w", encoding="utf-8").write(body)
     cues = os.path.join(edit_dir, "cues.md")
     if not os.path.exists(cues):
         open(cues, "w").write(
@@ -134,7 +148,8 @@ def new():
             "# Left: the words you say. Right: the file in screens/.\n"
             "# The file name alone should explain what it shows.\n"
             "#\n"
-            '# "pull the cable"  -> cable-unplugged.png\n')
+            '# Example: say "pull the cable", file cable-unplugged.png\n'
+            '# (an example written with the arrow was read as a real cue by doctor)\n')
 
     run("npx", "hyperframes", "init", slug, "--non-interactive",
         "--video", os.path.abspath(src), "--skill", "general-video")
