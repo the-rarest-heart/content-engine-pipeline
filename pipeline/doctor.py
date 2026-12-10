@@ -99,7 +99,9 @@ def main():
         say(WARN, "cues.md", "no cue sheet (fine if this video has no screenshots)")
     else:
         cues = read_cues(cue_path)
-        if not cues:
+        if not cues and not shots:
+            say(OK, "cues.md", "no cues and no screenshots")
+        elif not cues:
             say(BAD, "cues.md", "no lines parsed. Each line needs: \"what you say\" -> file.png")
         for phrase, target in cues:
             if target in shots:

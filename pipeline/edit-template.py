@@ -68,6 +68,7 @@ SPLIT = 1312                           # measured: app above, webcam below
 CAP_BOTTOM   = {"screen": 1286, "face": 1800}   # caption bottom edge, per shot
 CAP_OVERRIDE = {}                               # {"label": y} where the layout differs
 
+SHOT_PREP = []  # [{"from": "x.png", "to": "shot-x.png", "crop": (x,y,w,h), "masks": [...], "why": ""}]
 SHOTS = []   # (moment, offset, duration, asset, width, top, slide-from)
 PUNCH = []   # (moment, offset, duration, scale, origin-x %, origin-y %)
 EMOJI = []   # (moment, offset, duration, emoji, x %, y %)
@@ -77,7 +78,9 @@ ANIM = None   # {"at": ("hook", 0.35), "dur": 10.0, "top": 120, "tick": True,
               #  "title": "Action Items", "rows": [("Send emails", "Rarity")]}
 
 # The brand close. Shown over the last moment; every TRH video ends on it.
-CLOSE_CARD = None   # {"text": "Love.", "at": ("close", 0.4), "dur": 2.4, "top": 980}
+CLOSE_CARD = None   # {"text": "Love.", "at": ("close", 0.4), "dur": 2.4, "top": 260}
+                    # top is px from the top of 1080x1920. 980 sat on the mouth in a
+                    # phone selfie; check a frame. dur must fit inside the close moment.
 
 # ==========================================================================
 # VERIFICATION

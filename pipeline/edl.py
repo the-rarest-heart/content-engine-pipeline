@@ -227,9 +227,23 @@ def build():
             b = frames(snap(s, sr, b0, lo=b0 - SNAP, hi=b0 + SNAP))
         if b <= a:
             a, b = frames(a0), frames(b0)
-        # split on internal pauses, squeezing each down
         keep_thr = TIGHT_KEEP if label in TIGHT else PAUSE_KEEP
         squeeze  = TIGHT_TO   if label in TIGHT else SQUEEZE_TO
+        # A pause at the very edge of a moment was never squeezed: the loop
+        # below only touches silences strictly inside it. Whisper stretches the
+        # last word of a phrase over the pause that follows ("combinator" ran
+        # 5.32-7.80 against a silence from 5.68), so the end edge landed 1.9s
+        # late, with no caption on screen. Trim edge silences the same way.
+        # The last moment keeps a short tail so the clip and the close card
+        # do not end on the final consonant.
+        tail = 0.5 if label == KEEP[-1][0] else squeeze / 2
+        if label not in OVERRIDE:
+            for sa, sb in sils:
+                if a < sa < b and sb >= b - 0.05 and (b - sa) > keep_thr + tail:
+                    b = frames(sa + tail)
+                if a - 0.05 <= sa <= a and a < sb < b and (sb - a) > keep_thr:
+                    a = frames(sb - squeeze / 2)
+        # split on internal pauses, squeezing each down
         parts, cut, saved = [], a, 0.0
         for sa, sb in sils:
             if sa > a + 0.02 and sb < b - 0.02 and (sb - sa) > keep_thr:
@@ -328,8 +342,9 @@ def main():
         print(f"{label:11} {a:9.2f} {b:10.2f} {b-a:6.2f} {kept:6.2f} {saved:7.2f}")
         t += kept
     print("-" * 78)
-    src_speech = 214.35 - 4.52
-    print(f"source speech      {src_speech:7.2f}s")
+    sp_from, sp_to = globals().get("SPEECH_FROM", 0.0), globals().get("SPEECH_TO", 0.0)
+    if sp_to > sp_from:     # was hard-coded from one old video (209.83s)
+        print(f"source speech      {sp_to - sp_from:7.2f}s")
     print(f"after content cuts {sum(b-a for _,a,b,_,_,_,_ in report):7.2f}s")
     print(f"after pause squeeze{total:7.2f}s   ({int(total//60)}m {total%60:04.1f}s)")
     print(f"segments           {len(segs)}")
@@ -342,9 +357,15 @@ def in_app(t):
     return any(a <= t <= b for a, b in APP_SPANS)
 
 def render(segs):
+    from config import is_hdr, SDR_FILTER, SDR_TAGS
+    hdr = is_hdr(SRC)
+    if hdr:
+        print("source is HDR: tone-mapping the cut to SDR bt709")
     vf, af = [], []
     for i, (a, b) in enumerate(segs):
         chain = f"[0:v]trim=start={a:.5f}:end={b:.5f},setpts=PTS-STARTPTS"
+        if hdr:
+            chain += "," + SDR_FILTER
         if in_app((a + b) / 2):
             for x, y, w, h in MASKS:
                 chain += f",drawbox=x={x}:y={y}:w={w}:h={h}:color={HDR_BG}:t=fill"
@@ -356,10 +377,10 @@ def render(segs):
     graph = ";".join(vf + af + [cat])
     open("work/filtergraph.txt", "w").write(graph)
     cmd = ["ffmpeg", "-y", "-v", "error", "-stats", "-i", SRC,
-           "-filter_complex_script", "work/filtergraph.txt",
+           "-/filter_complex", "work/filtergraph.txt",  # FFmpeg 7+; -filter_complex_script is gone in 9
            "-map", "[v]", "-map", "[a]",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-           "-pix_fmt", "yuv420p", "-r", "60",
+           "-pix_fmt", "yuv420p", "-r", str(FPS_OUT), *SDR_TAGS,   # was a fixed 60
            "-c:a", "aac", "-b:a", "192k", "assets/edit.mp4"]
     print("rendering assets/edit.mp4 ...")
     subprocess.run(cmd, check=True)

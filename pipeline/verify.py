@@ -25,7 +25,7 @@ def build_audio(segs, out, fade=0.012):
     graph = ";".join(af + ["".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[a]"])
     open("work/afilter.txt", "w").write(graph)
     subprocess.run(["ffmpeg","-y","-v","error","-i",SRC,
-                    "-filter_complex_script","work/afilter.txt","-map","[a]",
+                    "-/filter_complex","work/afilter.txt","-map","[a]",
                     "-ar","16000","-ac","1","-c:a","pcm_s16le",out], check=True)
 
 def transcribe(wav, out, extra=()):
